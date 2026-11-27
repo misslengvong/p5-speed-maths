@@ -1,0 +1,133 @@
+<!doctype html>
+<html lang="zh-Hant">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>小五速算衝刺</title>
+<style>
+*{box-sizing:border-box}body{margin:0;min-height:100vh;display:grid;place-items:center;padding:24px;background:#e9f8f2;color:#163630;font:1.1rem system-ui,sans-serif}main{width:min(100%,640px);padding:clamp(20px,6vw,46px);background:#fffdf6;border:2px solid #163630;border-radius:28px;box-shadow:8px 8px #163630}h1{font-size:clamp(2rem,8vw,3.6rem);margin:.2em 0}.label{color:#286351;font-weight:750}fieldset{border:0;padding:0;margin:1.2em 0}legend{font-weight:700;margin-bottom:.6em}label{display:inline-block;margin:0 .7em .5em 0}button{background:#ffcf63;color:#163630;border:2px solid #163630;border-radius:12px;padding:.6em 1.1em;font:inherit;font-weight:750;cursor:pointer}button:focus-visible,input:focus-visible{outline:3px solid #126bd0;outline-offset:3px}input#answer{width:8ch;font:inherit;padding:.55em;border:2px solid #163630;border-radius:10px}.stats{display:flex;flex-wrap:wrap;justify-content:space-between;gap:8px}progress{width:100%;accent-color:#278869}#question{font-size:clamp(1.7rem,6vw,3rem);margin:.55em 0}#feedback{min-height:1.5em}.good{color:#15633c}.bad{color:#a33221}li{margin:.45em 0}form{display:flex;gap:10px;flex-wrap:wrap}
+</style>
+<main>
+<div class="label">小學五年級 · 數學</div>
+<h1>小五速算衝刺</h1>
+<section id="menu">
+<p>60 秒內盡量答對更多題。每答對一題得 10 分。</p>
+<fieldset><legend>選擇練習</legend>
+<label><input type="radio" name="mode" value="mixed" checked> 綜合</label>
+<label><input type="radio" name="mode" value="whole"> 整數</label>
+<label><input type="radio" name="mode" value="decimal"> 小數</label>
+<label><input type="radio" name="mode" value="smart"> 簡便運算</label>
+</fieldset>
+<button id="start">開始挑戰</button>
+</section>
+<section id="game" hidden>
+<div class="stats"><span>剩餘 <b id="seconds">60</b> 秒</span><span>得分 <b id="score">0</b></span></div>
+<progress id="clock" max="60" value="60" aria-label="剩餘時間"></progress>
+<h2 id="question"></h2>
+<form id="answer-form"><input id="answer" inputmode="decimal" autocomplete="off" aria-label="輸入答案" aria-describedby="question"><button>提交</button></form>
+<p id="feedback" role="status"></p>
+<button id="finish" type="button">結束挑戰</button>
+</section>
+<section id="result" hidden><h2 id="result-title" tabindex="-1">挑戰結果</h2><p id="summary"></p><div id="review" hidden><h3>錯題回顧</h3><ol id="mistakes"></ol></div><button id="again">再玩一次</button></section>
+</main>
+<script>
+const get = id => document.getElementById(id);
+const random = (min,max) => min + Math.floor(Math.random() * (max-min+1));
+const pick = options => options[random(0,options.length-1)];
+const decimal = n => (n/100).toFixed(2).replace(/0$/,'');
+let mode, current, deadline, ticker, correct, answered, errors, seen;
+
+function makeQuestion() {
+  const topic = mode === 'mixed' ? pick(['whole','decimal','smart']) : mode;
+  if (topic === 'decimal') {
+    const a=random(101,950), b=random(11,99);
+    return pick([[`${decimal(a)} ＋ ${decimal(b)}`,(a+b)/100], [`${decimal(a)} − ${decimal(b)}`,(a-b)/100], [`${decimal(a)} × 10`,a/10]]);
+  }
+  if (topic === 'smart') {
+    const a=random(12,98), b=random(11,49), c=random(11,99), d=random(3,24);
+    return pick([[`${a} ＋ ${b} ＋ ${100-a}`,100+b],[`25 × ${d*4}`,100*d],[`${c} × 9`,c*9],[`125 × ${d*8}`,1000*d]]);
+  }
+  const a=random(12,45), b=random(3,12), c=random(101,899), d=random(12,99);
+  return pick([[`${c} ＋ ${d}`,c+d],[`${c} − ${d}`,c-d],[`${a} × ${b}`,a*b],[`${a*b} ÷ ${b}`,a]]);
+}
+
+function nextQuestion() {
+  for(let attempt=0;attempt<24;attempt++) {
+    current=makeQuestion();
+    if(!seen.has(current[0])) break;
+  }
+  seen.add(current[0]);
+  get('question').textContent=`${current[0]} ＝ ？`;
+  get('answer').value='';
+  get('answer').focus();
+}
+
+function endGame() {
+  clearInterval(ticker);
+  get('game').hidden=true;
+  get('result').hidden=false;
+  get('summary').textContent=`得分 ${correct*10} 分 · 答對 ${correct} / ${answered} 題`;
+  get('review').hidden=errors.length===0;
+  get('mistakes').replaceChildren(...errors.map(error=>{
+    const row=document.createElement('li');
+    row.textContent=`${error.expression} ＝ ${error.expected}（你答 ${error.actual}）`;
+    return row;
+  }));
+  get('result-title').focus();
+}
+
+function updateTime() {
+  const remaining=Math.max(0,(deadline-performance.now())/1000);
+  get('seconds').textContent=Math.ceil(remaining);
+  get('clock').value=remaining;
+  if(remaining===0) endGame();
+}
+
+get('start').onclick=()=>{
+  mode=document.querySelector('input[name="mode"]:checked').value;
+  correct=answered=0;
+  errors=[];
+  seen=new Set();
+  get('score').textContent='0';
+  get('feedback').textContent='';
+  get('menu').hidden=true;
+  get('game').hidden=false;
+  deadline=performance.now()+60000;
+  updateTime();
+  ticker=setInterval(updateTime,100);
+  nextQuestion();
+};
+
+get('answer-form').onsubmit=event=>{
+  event.preventDefault();
+  if(get('game').hidden) return;
+  if(performance.now()>=deadline) {endGame();return;}
+  const entry=get('answer').value.normalize('NFKC').trim();
+  const feedback=get('feedback');
+  if(!/^(?:\d+(?:\.\d*)?|\.\d+)$/.test(entry) || !Number.isFinite(Number(entry))) {
+    feedback.textContent='請輸入一個數字，例如 12 或 3.5。';
+    feedback.className='bad';
+    get('answer').focus();
+    return;
+  }
+  answered++;
+  const [expression,expected]=current;
+  if(Number(entry)===expected) {
+    correct++;
+    get('score').textContent=correct*10;
+    feedback.textContent=`第 ${answered} 題答對，＋10 分！`;
+    feedback.className='good';
+  } else {
+    errors.push({expression,expected,actual:entry});
+    feedback.textContent=`第 ${answered} 題的正確答案是 ${expected}。`;
+    feedback.className='bad';
+  }
+  nextQuestion();
+};
+get('finish').onclick=endGame;
+get('again').onclick=()=>{
+  get('result').hidden=true;
+  get('menu').hidden=false;
+  get('start').focus();
+};
+</script>
+</html>
